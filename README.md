@@ -1,47 +1,44 @@
 # BIQU Magician 3D Printer
 
-Notes, photos and a small tool for reviving a second-hand **BIQU Magician** delta 3D printer: stock Smoothieware on an LPC1768 board, a BIGTREETECH 2.8" touchscreen, and no probe switch fitted (the plug for one is there).
+A revival and setup guide for the **BIQU Magician**, a small delta 3D printer: getting a second-hand one working again, calibrating it, moving it to Klipper, and the printable parts that made ours reliable.
 
 ## Guides
 
-- **[Reviving a BIQU Magician](docs/reviving-the-magician.md)**: what's inside (with photos), why USB ignores commands and how to fix it, the missing SD card, calibrating the delta with a paper test over USB without a probe, a fan-wiring warning, and probe and Klipper notes.
-- **[Replacing the linear bearings](docs/bearing-replacement/README.md)**: rescuing a rusty Magician with seized carriages, step by step with photos ([PDF version](docs/bearing-replacement/biqu-magician-bearing-replacement.pdf)). Key findings:
-  - The carriages use **LM8LUU (8 × 15 × 45 mm)** bearings. A single LM8UU per rod, centered, works as a stopgap.
-  - The top housing is **press-fit** on the rods and lifts straight off. Don't remove the feet.
-- **[Calibration notes](docs/calibration.md)**: recalibrating after reassembly, over USB with the stock firmware or with Klipper.
+- **[Reviving a BIQU Magician](docs/reviving-the-magician.md)**: start here. What's inside, why USB seems dead (unplug the touchscreen), the missing SD card, calibrating the stock firmware by paper test, the fan-wiring warning, the glass bed, the probe, the print area and slicer settings.
+- **[Replacing the linear bearings](docs/bearing-replacement/README.md)**: rescuing seized, rusty carriages, step by step with photos ([PDF](docs/bearing-replacement/biqu-magician-bearing-replacement.pdf)).
+- **[Klipper on the BIQU Magician](docs/klipper.md)**: build, flashing over the BOOT/ISP jumper, pin map, calibration, probe, Cura, pressure advance, and restoring the stock firmware.
+- **[Calibration overview](docs/calibration.md)**: stock firmware and Klipper, side by side.
+- **[Stock firmware dump](docs/stock-firmware-dump.md)**: the stock Smoothieware settings and pin map, read over USB.
 
-## Contents
+## Printable parts
 
-- `docs/`: guides, setup, calibration and maintenance notes
-  - [`docs/images/`](docs/images/): photos of the board, screen, extruder, bed and SD slot
-- [`tools/printer_link.py`](tools/printer_link.py): keeps one USB serial connection open (so the board isn't reset between commands) and sends G-code from the command line. It can also print a sliced G-code file. Needs Python 3 and `pyserial`.
-- [`models/calibration-cube/`](models/calibration-cube/README.md): the 10 mm reference cube (file fingerprint, settings and results) for comparing stock Smoothieware with Klipper later.
-- Planned: `firmware/` (firmware builds and configuration), `slicer-profiles/` (slicer settings), more `models/` (printable parts and upgrades)
+| Folder | What |
+|---|---|
+| [`models/probe-mount/`](models/probe-mount/) | Clip-on mount for a roller-lever microswitch probe: pushes onto the effector's two tabs, no drilling |
+| [`models/glass-clamp/`](models/glass-clamp/) | Clamps for a round glass bed on the M3 bed screws, in several lip heights |
+| [`models/filament-guide/`](models/filament-guide/) | Filament guide for the extruder inlet, and a spool clip |
+| [`models/reach-test/`](models/reach-test/) | Reach and first-layer test prints |
+| [`models/pressure-advance/`](models/pressure-advance/) | How to tune pressure advance |
+| [`models/calibration-cube/`](models/calibration-cube/) | The reference 10 mm cube and what it tells you |
 
-## Quick start (USB)
+## Files
 
-```
-pip install pyserial
-python tools/printer_link.py probe COM3                # find the baud rate, identify the firmware
-python tools/printer_link.py serve COM3 --baud 115200  # leave running
-python tools/printer_link.py send M503                 # in another terminal
-```
+- [`klipper/printer.cfg`](klipper/printer.cfg): working Klipper config for the Magician (BQ111-A6 / LPC1768), with every pin verified. Also the build settings, PrusaSlicer profiles and a webcam service.
+- [`firmware/`](firmware/): the Klipper v0.14.0 build for this board, and the SHA-256 of a stock-firmware backup (the backup itself isn't published).
+- [`tools/printer_link.py`](tools/printer_link.py): keeps one USB serial connection open (opening the port resets the board) and sends G-code or streams a file. Needs Python 3 and `pyserial`.
 
-Unplug the touchscreen's serial cable first, or the printer will ignore USB commands.
+## The printer at a glance
 
-## Status
-
-**It prints.** The bearing replacement is done, the printer has been calibrated over USB with the stock firmware (paper test), and the extruder steps/mm are checked. The first print, a 10 mm calibration cube in PLA over USB (sliced in Cura, glue stick on the acrylic bed), came out true to size with sharp letters ([details and settings](docs/reviving-the-magician.md#first-print)).
-
-<img src="docs/images/first-print-cube-on-bed.jpg" alt="First print: 10 mm calibration cube" width="320">
-
-A second print, a 40 mm figure with tree supports, also came out fine ([settings](docs/reviving-the-magician.md#second-print-a-small-figure-with-supports)). The probe wiring is already on the board: the plug by the nozzle block is the probe input, so a normally-open lever microswitch on it should work with the stock firmware ([how we found it](docs/reviving-the-magician.md#adding-a-probe)). `config-get` also gave the full stock pin map for a later Klipper config.
-
-**Now on Klipper** (v0.14.0, flashed over the BOOT/ISP jumper, calibrated with a temporary microswitch probe): see [Klipper on the BIQU Magician](docs/klipper.md). The same 10 mm cube on both firmwares shows a cleaner top surface on Klipper, plus a first layer that's a bit too squished, which is the next thing to tune ([side-by-side comparison](models/calibration-cube/README.md#results)).
+| | |
+|---|---|
+| Board | BIQU BQ111-A6, LPC1768, CP2102 USB at 115200 (stock) |
+| Stock firmware | Smoothieware, no SD card on the board |
+| Geometry | arm 146.03 mm, delta radius ~62, height ~160 mm |
+| Reach | ~105 mm circle (110 mm toward the gaps between towers) |
+| Bed | unheated; 120 mm glass on the stock acrylic |
+| Fans | all three on one switched output: a `[heater_fan]` on Klipper |
 
 <img src="docs/images/compare-cube-top-z.jpg" alt="10 mm cube tops: stock Smoothieware left, Klipper right" width="320">
-
-Next: fix the first-layer height, redo the Z height on the glass bed, and print a proper removable probe mount.
 
 ## License
 

@@ -1,6 +1,6 @@
 # Klipper on the BIQU Magician
 
-How this printer was moved from stock Smoothieware to Klipper (v0.14.0) on 2026-11-22/23, what was learned, and how to go back. The final config is [`klipper/printer.cfg`](../klipper/printer.cfg). Board details and photos are in [Reviving a BIQU Magician](reviving-the-magician.md); the stock settings are in [stock-firmware-dump.md](stock-firmware-dump.md).
+How to move the Magician from stock Smoothieware to Klipper (v0.14.0), what we learned doing it, and how to go back. The final config is [`klipper/printer.cfg`](../klipper/printer.cfg). Board details and photos are in [Reviving a BIQU Magician](reviving-the-magician.md); the stock settings are in [stock-firmware-dump.md](stock-firmware-dump.md).
 
 > **Safety first: the heater heats by itself in ISP mode.** With the BOOT jumper fitted and the board powered, nothing drives the heater pin (P2.7) and the nozzle climbed from 27 to 115 °C in about a minute (and past 209 °C when left longer). **Disconnect one heater wire before any ISP step** (flash, backup read, chip detect), and keep a hand on the power switch.
 
@@ -8,8 +8,8 @@ How this printer was moved from stock Smoothieware to Klipper (v0.14.0) on 2026-
 
 | Part | What |
 |---|---|
-| Host | Ubuntu 24.04 PC, USB to the printer (CP2102, `/dev/ttyUSB0`) |
-| Software | Klipper v0.14.0, Moonraker, Mainsail (installed with KIAUH; Mainsail on port 8100 because 80 was taken) |
+| Host | Any Linux PC or Raspberry Pi, USB to the printer (CP2102, `/dev/ttyUSB0`) |
+| Software | Klipper v0.14.0, Moonraker, Mainsail (installed with KIAUH) |
 | MCU | LPC1768, 12 MHz crystal, 100 MHz core |
 | Serial | UART0 P0.3/P0.2 through the CP2102, **250000 baud** |
 | Touchscreen | unplugged: it shares the serial line |
@@ -50,46 +50,46 @@ Opening the serial port resets this board (DTR drives reset), which is normal.
 | Probe (SS0505A, C+NC) | `^P1.28` | verified: open at rest, TRIGGERED when pressed |
 | Heater / thermistor | `P2.7` / `P0.24`, EPCOS 100K | reads room temperature, holds 200 °C |
 | Heatsink + part fans (one output) | `P2.4` as a `[heater_fan]` | verified at 50 and 200 °C |
-| Extruder step / dir / enable | `P2.3`, `!P0.22`, `!P0.21` | **direction not tested yet** |
+| Extruder step / dir / enable | `P2.3`, `P0.22` (not inverted), `!P0.21` | verified with `FORCE_MOVE`; 40 mm commanded = 40 mm fed at `rotation_distance: 7.901` |
 
-Not yet verified: that 16 microsteps with `rotation_distance: 32` gives exact distances (a ruler check of a 10 mm move is still to do; the probe and paper results agree roughly), and the extruder direction.
+The towers use 16 microsteps and `rotation_distance: 32` (a 16-tooth GT2 pulley, matching stock's 100 steps/mm). Prints came out true to size.
 
 ## The fan
 
 All three fans, including the heatsink fan above the nozzle, share the switched output P2.4. In Klipper that fan is a `[heater_fan]` with `fan_speed: 1.0` and `shutdown_speed: 1.0`. It turns on as soon as the heater is switched on (not only at 50 °C) and stays on until the nozzle has cooled. `M106`/`M107` are overridden by do-nothing macros so a slicer cannot switch it off. There is no adjustable part cooling: every fan runs at 100% while the hotend is active.
 
-## Calibration (acrylic bed)
+## Calibration
 
-1. `QUERY_ENDSTOPS` and `QUERY_PROBE` pressed by hand, then `FORCE_MOVE` per tower, then `G28` at 20 mm/s.
-2. `PROBE` from Z 10 found the bed about 33 mm below Klipper's Z 0: the real frame height is about 166 mm, far from the placeholder `position_endstop: 135` (which is deliberately low so the first moves stop above the bed).
-3. `minimum_z_position` was set to -80 temporarily so the probe could reach the bed. **Set it back to -5.**
-4. `DELTA_CALIBRATE` (7 points, radius 20 mm, `horizontal_move_z: 25` which must be at least the probe `z_offset`) gave the delta radius 63.13, tower angles 212.77 / 328.71 / 90 and endstops 165.89 / 167.29 / 164.68. Saved with `SAVE_CONFIG`.
-5. The probe hangs about 14.9 mm under the nozzle, so a paper test (`MANUAL_PROBE`, `TESTZ`, `ACCEPT`) with the probe removed set the real height: light drag at Z 1.876 at the centre, so all endstops were lowered by 1.876 and the probe `z_offset` set to 14.88.
-6. Paper checks at 20 mm from the centre: centre -0.01, front-left -0.17, front-right +0.02, back +0.02. Front-left's endstop was raised 0.3 mm; afterwards front-left was about +0.02 and the centre +0.08, so the bed is flat to about 0.06 mm.
+First homing, with a deliberately low `position_endstop` placeholder:
 
-The probe is a temporary SS0505A roller switch zip-tied to the nozzle block, roughly 10 mm toward the front (`y_offset: -10`) and 13-15 mm below the tip. **Remove it before printing**, and before heating for long periods (it sits against the heater block).
+1. `QUERY_ENDSTOPS`, `QUERY_PROBE` (pressed by hand), then `FORCE_MOVE` per tower to check directions, then `G28` at 20 mm/s.
+2. `PROBE` from Z 10 to find the bed. Our real frame height was about 160 mm. While searching, set `minimum_z_position` low temporarily, then set it back to -5.
+3. `DELTA_CALIBRATE` (radius 45), then `SAVE_CONFIG`.
+4. Cold-nozzle paper test at the centre (`MANUAL_PROBE`, `TESTZ`, `ACCEPT`) to set the true Z.
 
-## Heater test
+### Tower trim by paper test
 
-With the heatsink fan confirmed, `M104 S50` reached 50 °C in 21 s, and `M104 S200` reached 200 °C in about 100 s, settling at 200-201 °C with the stock PID values (P22.2 I1.08 D114). Run `PID_CALIBRATE HEATER=extruder TARGET=210` later if wanted.
+When the bed reads differently at the towers (after moving the printer or changing the bed), a paper test fixes it without the probe:
 
-## Glass bed and the remounted probe (2026-11-23)
+- Probe clip off, nozzle cold and clean. Points: centre (0, 0), A (-26, -15), B (26, -15), C (0, 30), then the centre again. If the two centre readings differ by more than about 0.05 mm, look for something loose first.
+- Note the Z where the paper just drags at each point, and solve the three `position_endstop` values together. **Raising a tower's value brings the nozzle closer to the bed near that tower.** One round was enough on ours.
 
-The 120 mm glass plate now sits on the acrylic, held by three printed slotted clamps ([`models/glass-clamp/`](../models/glass-clamp/)). The probe was remounted along the way, and these numbers came out of it:
+### Probe
 
-- **Probe offsets:** the roller is **10 mm toward tower C** (`x_offset: 0`, `y_offset: 10`) and hangs **13.15 mm below the nozzle** (`z_offset`). The ruler estimate of 9-10 mm was wrong; the paper test gave the real value. The roller faces A and B (the front), and the switch body points at C.
-- **Towers:** A = front-left (210 deg), B = front-right (330 deg), C = back (90 deg). Checked by touching each endstop.
-- **Method:** `G28`, `DELTA_CALIBRATE` (radius 45), `SAVE_CONFIG`, then a cold-nozzle paper test at the centre (`MANUAL_PROBE`, `TESTZ`, `ACCEPT`) to set the true Z, applied by hand to the three endstops. `Z_OFFSET_APPLY_ENDSTOP` stages nothing after a plain `MANUAL_PROBE`.
-- **Edge check (paper, r = 40):** A -0.36, B +0.15, C +0.05, front -0.30 mm against the centre. The glass is not clamped down firmly, so part of that tilt may be the glass seating. All three endstops were trimmed (+0.54 / -0.18 / -0.17) and later lowered by 0.05 and 0.04 for the first layer.
-- **Reach:** `print_radius` is now 66. The arms can reach about 83 mm (arm horizontal), so a 130 mm bed looks possible with a bigger glass.
+Towers: **A = front-left (210°), B = front-right (330°), C = back (90°)**. Check by touching each endstop.
 
-First layer on the glass: 215 C for layer 1, then 205 C, 15 mm/s, thin glue stick. The bottom still shows slightly separate lines, so a little more Z may follow.
+X/Y offsets, with the dot method:
 
-## Slicing with Cura (Windows) (2026-11-25)
+1. Put masking tape near the centre and mark a dot.
+2. Jog the **nozzle** over the dot (at about Z 1) and note X1, Y1.
+3. Raise, then jog the **roller** over the dot and note X2, Y2.
+4. `x_offset = X1 − X2`, `y_offset = Y1 − Y2`.
 
-PrusaSlicer CLI on the host still works ([`klipper/slicer/magician-pla-cube.ini`](../klipper/slicer/magician-pla-cube.ini)); Cura 5.x on a Windows laptop is the everyday slicer. First Cura prints (a tab gauge, ~28 min, then a larger v2) came out fine.
+Z offset: `PROBE_CALIBRATE`, paper test with `TESTZ`, `ACCEPT`, `SAVE_CONFIG`. Keep `horizontal_move_z` above how far the roller hangs below the nozzle. With the [clip-on mount](../models/probe-mount/) (about 4 mm), 10 is enough. **Remove the probe before printing.**
 
-**Machine (Custom FFF printer):** 110 x 110 mm, height 140, **elliptic** plate, **origin at center**, no heated bed, G-code flavor Marlin, nozzle 0.4, filament 1.75.
+## Slicing with Cura
+
+**Machine (Custom FFF printer):** 108 × 108 mm **elliptic** plate, height 140, **origin at centre**, no heated bed, G-code flavour Marlin, nozzle 0.4, filament 1.75.
 
 Start G-code:
 
@@ -106,42 +106,16 @@ G1 Z5 F1500
 
 End G-code: `M104 S0`, `G91`, `G1 E-3 F1800`, `G1 Z20 F1200`, `G90`, `G1 X0 Y0 F3000`, `M84`.
 
-**Profile (same as the PrusaSlicer one):** layer 0.2, first layer 0.3, line width 0.4, 2 walls, 4 top/bottom, 20 % grid; 205 °C (first layer 215), plate 0; walls 15 mm/s, infill 30, first layer 15, travel 60 (100 made a messy first layer); retraction 6.5 mm at 25 mm/s (Bowden); fan 100 % (Cura's M106 is ignored by a macro anyway: the only fan output is the heatsink fan); skirt 2 lines.
+There's no purge line, so use a skirt or brim to prime the nozzle (a file with neither started with an empty nozzle). Profile values are in [Reviving a BIQU Magician](reviving-the-magician.md#slicing-cura). To send files, use the Cura plugin *Moonraker Connection* (`http://<host>:7125`); turn off "start print after upload" and start from Mainsail. PrusaSlicer profiles are in [`klipper/slicer/`](../klipper/slicer/).
 
-**Sending files:** Cura Marketplace plugin *Moonraker Connection*, address `http://<host>:7125` (no API key from a `trusted_clients` subnet). Turn off "start print after upload" and start the print from Mainsail: starting through Moonraker has hung before. Saving the .gcode and dragging it into Mainsail works too.
+## Pressure advance
 
-## Webcam (2026-11-25)
+Tune with Klipper's tuning tower, walls at 80–100 mm/s: see [models/pressure-advance](../models/pressure-advance/). Ours is **`pressure_advance: 0.50`**. `RESTART` after a tuning tower.
 
-Logitech C505 (720p, fixed focus, needs about 30 cm or more to be sharp), streamed with ustreamer as MJPEG on port 8080 ([`klipper/ustreamer.service`](../klipper/ustreamer.service)), added to Mainsail as webcam "Printer" (`/?action=stream`, snapshot `/?action=snapshot`). The webcam entry lives in Moonraker's database (added with `POST /server/webcams/item`), not in `moonraker.conf`.
+## Webcam and failure detection
 
-**Position for print monitoring:** in front of the gap between towers A and B, about 10-15 cm above the bed, looking down at the glass. Bed level or beside a tower hides flat prints; too close cuts the nozzle off and goes out of focus; from above the effector hides the part. Light from the front avoids glare on the glass. The BIQU logo under the clear glass makes flat first layers hard to see. At this distance it is about 0.2 mm per pixel: good for catching failures (spaghetti, a part coming loose), not for judging surface quality. Failure detection: self-hosted Obico (2026-11-26), see below.
-
-## Obico failure detection (2026-11-26)
-
-- **Server:** [obico-server](https://github.com/TheSpaghettiDetective/obico-server) in Docker on the Klipper host (`sudo docker compose up -d --build`, web UI on port 3334). Built with no print running: the local image build pins all CPU threads and Klipper is timing-sensitive. Opening it by LAN IP gave a 500 until the address was added as a site: `docker compose exec web ./manage.py site --add <host>:3334`. The install creates an admin `root@example.com`; set its password with `./manage.py changepassword root@example.com`.
-- **Printer side:** [moonraker-obico](https://github.com/TheSpaghettiDetective/moonraker-obico) `./install.sh`, server `http://<host>:3334`, linked with the 6-digit code ("Klipper generic - self-installed"). It adds `[include moonraker_obico_macros.cfg]` to `printer.cfg` and `[include moonraker-obico-update.cfg]` to `moonraker.conf`. In `moonraker-obico.cfg`, `[tunnel] dest_port = 8100` (Mainsail's port).
-- The installer runs `apt-get update` and stops on any broken apt source (here an old Plex repo).
-- Without Janus / a hardware H.264 encoder the Obico web view refreshes about every 10 s; detection uses those snapshots. Pausing uses Mainsail's PAUSE, which parks a delta at the back (y = max - 5) after a 2 mm lift.
-
-## Pressure advance (2026-11-25)
-
-**`pressure_advance: 0.50`** in `[extruder]`. Tuned with Klipper's `square_tower.stl` sliced by PrusaSlicer ([`klipper/slicer/magician-pa-tower.ini`](../klipper/slicer/magician-pa-tower.ini): 100 mm/s walls, 0.2 mm layers, 215 C; the start G-code runs `SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=1 ACCEL=500` and `TUNING_TOWER COMMAND=SET_PRESSURE_ADVANCE PARAMETER=ADVANCE START=0 FACTOR=.020`).
-
-- Corners showed no bulging even at PA 0, so the tower only gave an upper limit: dotted gaps after the corner from about 33-35 mm on the worst corner (PA 0.66-0.70), 40 mm on the best (a delta drives each corner with a different motor mix, so go by the worst).
-- 0.50 leaves a margin under that limit (photo-and-ruler readings are good to 1-2 mm) and still cuts ooze. Bulging corners: try 0.55-0.60; gaps after corners: 0.45.
-- Photos and the first 40 mm attempt (too slow in Cura, effect invisible: the wall speeds themselves must be high) are in [`models/pressure-advance/`](../models/pressure-advance/README.md).
-- After a tuning tower, `RESTART` before the next print: the test leaves PA near 1.0, accel 500 and square corner velocity 1.
-
-## Tower calibration after the clamp change (2026-11-26)
-
-Endstops are now A 161.2497, B 161.6376, C 159.6877, set by paper test: see [tower calibration](tower-calibration.md).
-
-## What is still open
-
-- Bigger glass (150 mm mirror, [tray adapter 2713277](https://www.thingiverse.com/thing:2713277)) and an accelerometer for input shaping.
-- A printed probe bracket (the nozzle shroud has a rail that looks like the original mount), then re-measure the probe offsets with it fitted.
-- Probe-based edge check with `bed_mesh`, once the glass is firmly seated.
-- Obico: confirm "pause on failure" works on a real print.
+- **Webcam:** a USB webcam streamed with ustreamer ([`klipper/ustreamer.service`](../klipper/ustreamer.service)) and added in Mainsail. A good spot is in front of the gap between towers A and B, 10–15 cm above the bed, looking down.
+- **Failure detection:** self-hosted [Obico](https://github.com/TheSpaghettiDetective/obico-server) with [moonraker-obico](https://github.com/TheSpaghettiDetective/moonraker-obico). Build the server with no print running: the image build loads every CPU core, and Klipper is timing-sensitive.
 
 ## Restoring the stock firmware
 
